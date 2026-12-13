@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Jogo da Velha com Minimax</title>
-<meta name="claude:search" content="Jogo da velha (tic-tac-toe) 3x3 com tema de bits e bytes, em que 1 substitui o X e 0 substitui o O, contra uma IA com Minimax e poda alfa-beta. O jogador escolhe o nível (8-bit, 16-bit ou 64-bit) e quem começa, com placar em binário. Visual de terminal retrô, fonte monoespaçada verde fosforescente e linhas de varredura.">
+<meta name="claude:search" content="Jogo da velha (tic-tac-toe) 3x3 com tema de bits e bytes, efeitos sonoros e trilha chiptune com botões para ligar e desligar, em que 1 substitui o X e 0 substitui o O, contra uma IA com Minimax e poda alfa-beta. O jogador escolhe o nível (8-bit, 16-bit ou 64-bit) e quem começa, com placar em binário. Visual de terminal retrô, fonte monoespaçada verde fosforescente e linhas de varredura.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -78,6 +78,8 @@ h1 .cur{animation:blink 1s steps(1) infinite}
 .btn{flex:1;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:11px;border-radius:6px;font:inherit;font-size:.82rem;font-weight:600;cursor:pointer}
 .btn.primary{background:var(--one);color:#03140a;border-color:var(--one);box-shadow:var(--glow)}
 .info{color:var(--muted);font-size:.74rem;margin-top:14px;line-height:1.6}
+.btn.tog:not(.on){color:var(--muted);text-decoration:line-through}
+.btn.tog.on{border-color:#2a5a3c;color:var(--one)}
 </style>
   <div class="score">
     <div><b id="sV">0</b><code id="bV">0b0000</code><small>você</small></div>
@@ -88,7 +90,11 @@ h1 .cur{animation:blink 1s steps(1) infinite}
     <button class="btn primary" id="novo">./nova_partida</button>
     <button class="btn" id="zerar">reset --placar</button>
   </div>
-  <p class="info">/* <br>&nbsp;* 8-bit: jogadas quase sempre aleatórias.<br>&nbsp;* 16-bit: minimax com busca rasa e alguns bit flips.<br>&nbsp;* 64-bit: minimax completo, imbatível. Empatar já é vitória. */</p>
+  <div class="actions" style="margin-top:6px">
+    <button class="btn tog on" id="tMus" aria-pressed="true">♪ música: on</button>
+    <button class="btn tog on" id="tSfx" aria-pressed="true">♫ efeitos: on</button>
+  </div>
+  <p class="info">/* 8-bit: jogadas quase sempre aleatórias.<br>&nbsp;* 16-bit: minimax com busca rasa e alguns bit flips.<br>&nbsp;* 64-bit: minimax completo, imbatível. Empatar já é vitória. */</p>
 </main>
 
 <script>
@@ -137,6 +143,69 @@ function escolherJogada(){
   return melhorJogada(9);
 }
 
+// ===== ÁUDIO (sintetizado com Web Audio, sem arquivos) =====
+let AC=null, master, musG, sfxG, musOn=true, sfxOn=true, timer=null, passo=0, prox=0;
+function iniciarAudio(){
+  if(!AC){
+    try{
+      AC=new (window.AudioContext||window.webkitAudioContext)();
+      master=AC.createGain(); master.gain.value=.8; master.connect(AC.destination);
+      musG=AC.createGain(); musG.gain.value=.2; musG.connect(master);
+      sfxG=AC.createGain(); sfxG.gain.value=.5; sfxG.connect(master);
+    }catch(e){AC=null;return}
+  }
+  if(AC.state==='suspended') AC.resume().catch(()=>{});
+  if(musOn&&!timer) iniciarMusica();
+}
+function tom(f,d,tipo='square',t=AC.currentTime,v=.3,dest=sfxG,f2){
+  const o=AC.createOscillator(),g=AC.createGain();
+  o.type=tipo; o.frequency.setValueAtTime(f,t);
+  if(f2) o.frequency.exponentialRampToValueAtTime(f2,t+d);
+  g.gain.setValueAtTime(v,t); g.gain.exponentialRampToValueAtTime(.001,t+d);
+  o.connect(g); g.connect(dest); o.start(t); o.stop(t+d+.03);
+}
+let bufRuido=null;
+function ruido(d,t,v,dest){
+  if(!bufRuido){bufRuido=AC.createBuffer(1,AC.sampleRate*.2,AC.sampleRate);const a=bufRuido.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=Math.random()*2-1}
+  const s=AC.createBufferSource(),g=AC.createGain(),h=AC.createBiquadFilter();
+  s.buffer=bufRuido; h.type='highpass'; h.frequency.value=7000;
+  g.gain.setValueAtTime(v,t); g.gain.exponentialRampToValueAtTime(.001,t+d);
+  s.connect(h); h.connect(g); g.connect(dest); s.start(t); s.stop(t+d);
+}
+function sfx(nome){
+  if(!sfxOn||!AC) return;
+  const t=AC.currentTime;
+  if(nome==='1') tom(880,.1,'square',t,.25,sfxG,1320);
+  else if(nome==='0') tom(520,.12,'square',t,.25,sfxG,330);
+  else if(nome==='click') tom(660,.05,'square',t,.15);
+  else if(nome==='win') [523,659,784,1047,1319].forEach((f,i)=>tom(f,.18,'square',t+i*.09,.25));
+  else if(nome==='lose') [392,330,262,196].forEach((f,i)=>tom(f,.25,'sawtooth',t+i*.16,.22));
+  else if(nome==='draw'){tom(440,.18,'triangle',t,.3);tom(440,.3,'triangle',t+.2,.3)}
+}
+// Trilha chiptune: Am - F - C - G, arpejo (square) + baixo (triangle) + chimbal (ruído)
+const ACORDES=[[110,0,3,7],[87.31,0,4,7],[130.81,0,4,7],[98,0,4,7]];
+const ARP=[0,1,2,3,2,1,2,1,0,1,2,3,2,1,3,2];
+const STEP=60/118/4;
+function agendar(p,t){
+  const [raiz,...iv]=ACORDES[(p>>4)&3], s=p&15;
+  const nota=k=>raiz*4*Math.pow(2,(k===3?12:iv[k])/12);
+  tom(nota(ARP[s]),STEP*.9,'square',t,.35,musG);
+  if(s%4===0) tom(raiz,STEP*3.2,'triangle',t,.9,musG);
+  if(s%8===6) tom(raiz*2,STEP*1.5,'triangle',t,.5,musG);
+  if(s%2===1) ruido(.04,t,.35,musG);
+  if(s===0&&((p>>4)&3)===0) tom(raiz*8,STEP*2,'square',t,.12,musG);
+}
+function iniciarMusica(){
+  prox=AC.currentTime+.05;
+  timer=setInterval(()=>{ while(prox<AC.currentTime+.3){agendar(passo,prox);prox+=STEP;passo=(passo+1)%64} },80);
+}
+function pararMusica(){clearInterval(timer);timer=null}
+document.addEventListener('pointerdown',iniciarAudio);
+document.addEventListener('visibilitychange',()=>{ if(!AC) return; if(document.hidden) AC.suspend(); else if(musOn||sfxOn) AC.resume() });
+function alternar(btn,rotulo,on){btn.classList.toggle('on',on);btn.setAttribute('aria-pressed',on);btn.textContent=rotulo+(on?': on':': off')}
+$('tMus').onclick=()=>{musOn=!musOn;alternar($('tMus'),'♪ música',musOn);if(musOn){iniciarAudio()}else pararMusica()};
+$('tSfx').onclick=()=>{sfxOn=!sfxOn;alternar($('tSfx'),'♫ efeitos',sfxOn);sfx('click')};
+
 const bin=n=>'0b'+n.toString(2).padStart(4,'0');
 function atualizarPlacar(){
   [['V','sV','bV'],['E','sE','bE'],['C','sC','bC']].forEach(([k,s,b])=>{$(s).textContent=placar[k];$(b).textContent=bin(placar[k])});
@@ -147,8 +216,10 @@ function render(){
 }
 function marcar(i,j){
   tab[i]=j; const r=vencedor(tab);
+  sfx(j);
   if(r){
     fim=true;
+    setTimeout(()=>sfx(r.j==='empate'?'draw':r.j===humano?'win':'lose'),260);
     if(r.j==='empate'){placar.E++;$('status').textContent='> EMPATE // 0x00'}
     else if(r.j===humano){placar.V++;$('status').textContent='> VOCÊ VENCEU // 0x01'}
     else{placar.C++;$('status').textContent='> CPU VENCEU // segfault humano'}
@@ -169,12 +240,12 @@ function novaPartida(){
 }
 function seg(id,cb){
   const el=$(id);
-  el.querySelectorAll('button').forEach(b=>b.onclick=()=>{el.querySelectorAll('button').forEach(x=>x.classList.remove('on'));b.classList.add('on');cb(b.dataset.v)});
+  el.querySelectorAll('button').forEach(b=>b.onclick=()=>{el.querySelectorAll('button').forEach(x=>x.classList.remove('on'));b.classList.add('on');sfx('click');cb(b.dataset.v)});
 }
 seg('nivel',v=>{nivel=v;novaPartida()});
 seg('inicio',v=>{inicio=v;novaPartida()});
-$('novo').onclick=novaPartida;
-$('zerar').onclick=()=>{placar.V=placar.E=placar.C=0;atualizarPlacar()};
+$('novo').onclick=()=>{sfx('click');novaPartida()};
+$('zerar').onclick=()=>{sfx('click');placar.V=placar.E=placar.C=0;atualizarPlacar()};
 novaPartida();
 </script>
 </body>
