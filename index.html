@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Jogo da Velha com Minimax</title>
-<meta name="claude:search" content="Jogo da velha (tic-tac-toe) 3x3 com tema de bits e bytes, efeitos sonoros e trilha chiptune com botões para ligar e desligar, em que 1 substitui o X e 0 substitui o O, contra uma IA com Minimax e poda alfa-beta. O jogador escolhe o nível (8-bit, 16-bit ou 64-bit) e quem começa, com placar em binário. Visual de terminal retrô, fonte monoespaçada verde fosforescente e linhas de varredura.">
+<meta name="claude:search" content="Jogo da velha (tic-tac-toe) 3x3 com tema de bits e bytes, com modo para um jogador contra a CPU ou PvP local para dois jogadores, efeitos sonoros e trilha chiptune com botões para ligar e desligar, em que 1 substitui o X e 0 substitui o O, contra uma IA com Minimax e poda alfa-beta. O jogador escolhe o nível (8-bit, 16-bit ou 64-bit) e quem começa, com placar em binário. Visual de terminal retrô, fonte monoespaçada verde fosforescente e linhas de varredura.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -36,6 +36,13 @@ h1 .cur{animation:blink 1s steps(1) infinite}
   <p class="sub">// você vs. IA · minimax + poda alfa-beta</p>
 
   <div class="group">
+    <div class="label">$ set --modo</div>
+    <div class="seg" id="modo">
+      <button data-v="cpu" class="on">vs CPU<small>1 jogador</small></button>
+      <button data-v="pvp">PvP<small>2 jogadores</small></button>
+    </div>
+  </div>
+  <div class="group" id="gNivel">
     <div class="label">$ set --nivel</div>
     <div class="seg" id="nivel">
       <button data-v="facil">8-bit<small>fácil</small></button>
@@ -46,8 +53,8 @@ h1 .cur{animation:blink 1s steps(1) infinite}
   <div class="group">
     <div class="label">$ set --inicio</div>
     <div class="seg" id="inicio">
-      <button data-v="humano" class="on">você = 1<small>começa</small></button>
-      <button data-v="ia">CPU = 1<small>começa</small></button>
+      <button data-v="humano" class="on" id="iH">você = 1<small>começa</small></button>
+      <button data-v="ia" id="iC">CPU = 1<small>começa</small></button>
     </div>
   </div>
 
@@ -82,9 +89,9 @@ h1 .cur{animation:blink 1s steps(1) infinite}
 .btn.tog.on{border-color:#2a5a3c;color:var(--one)}
 </style>
   <div class="score">
-    <div><b id="sV">0</b><code id="bV">0b0000</code><small>você</small></div>
+    <div><b id="sV">0</b><code id="bV">0b0000</code><small id="lV">você</small></div>
     <div><b id="sE">0</b><code id="bE">0b0000</code><small>empates</small></div>
-    <div><b id="sC">0</b><code id="bC">0b0000</code><small>CPU</small></div>
+    <div><b id="sC">0</b><code id="bC">0b0000</code><small id="lC">CPU</small></div>
   </div>
   <div class="actions">
     <button class="btn primary" id="novo">./nova_partida</button>
@@ -94,12 +101,13 @@ h1 .cur{animation:blink 1s steps(1) infinite}
     <button class="btn tog on" id="tMus" aria-pressed="true">♪ música: on</button>
     <button class="btn tog on" id="tSfx" aria-pressed="true">♫ efeitos: on</button>
   </div>
-  <p class="info">/* 8-bit: jogadas quase sempre aleatórias.<br>&nbsp;* 16-bit: minimax com busca rasa e alguns bit flips.<br>&nbsp;* 64-bit: minimax completo, imbatível. Empatar já é vitória. */</p>
+  <p class="info" id="info">/* 8-bit: jogadas quase sempre aleatórias.<br>&nbsp;* 16-bit: minimax com busca rasa e alguns bit flips.<br>&nbsp;* 64-bit: minimax completo, imbatível. Empatar já é vitória. */</p>
 </main>
 
 <script>
 const LINHAS=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
-let tab, humano, ia, vez, fim, nivel='medio', inicio='humano';
+let tab, humano, ia, vez, fim, nivel='medio', inicio='humano', modo='cpu';
+const INFO_CPU=document.getElementById('info').innerHTML;
 const placar={V:0,E:0,C:0};
 const $=id=>document.getElementById(id);
 const boardEl=$('board');
@@ -210,38 +218,54 @@ const bin=n=>'0b'+n.toString(2).padStart(4,'0');
 function atualizarPlacar(){
   [['V','sV','bV'],['E','sE','bE'],['C','sC','bC']].forEach(([k,s,b])=>{$(s).textContent=placar[k];$(b).textContent=bin(placar[k])});
 }
-function setStatus(){ $('status').textContent = vez===humano?'> sua vez ['+humano+']_':'> CPU processando...'; }
+const pvp=()=>modo==='pvp';
+function setStatus(){
+  $('status').textContent = pvp()
+    ? '> vez de '+(vez===humano?'J1':'J2')+' ['+vez+']_'
+    : (vez===humano?'> sua vez ['+humano+']_':'> CPU processando...');
+}
 function render(){
-  tab.forEach((v,i)=>{const c=cells[i];c.className='cell'+(v?' s'+v:'');c.innerHTML=v?'<span>'+v+'</span>':'';c.disabled=!!v||fim||vez!==humano});
+  tab.forEach((v,i)=>{const c=cells[i];c.className='cell'+(v?' s'+v:'');c.innerHTML=v?'<span>'+v+'</span>':'';c.disabled=!!v||fim||(!pvp()&&vez!==humano)});
 }
 function marcar(i,j){
   tab[i]=j; const r=vencedor(tab);
   sfx(j);
   if(r){
     fim=true;
-    setTimeout(()=>sfx(r.j==='empate'?'draw':r.j===humano?'win':'lose'),260);
+    setTimeout(()=>sfx(r.j==='empate'?'draw':(r.j===humano||pvp())?'win':'lose'),260);
     if(r.j==='empate'){placar.E++;$('status').textContent='> EMPATE // 0x00'}
-    else if(r.j===humano){placar.V++;$('status').textContent='> VOCÊ VENCEU // 0x01'}
-    else{placar.C++;$('status').textContent='> CPU VENCEU // segfault humano'}
+    else if(r.j===humano){placar.V++;$('status').textContent=pvp()?'> J1 VENCEU ['+r.j+'] // 0x01':'> VOCÊ VENCEU // 0x01'}
+    else{placar.C++;$('status').textContent=pvp()?'> J2 VENCEU ['+r.j+'] // 0x01':'> CPU VENCEU // segfault humano'}
     render(); if(r.linha) r.linha.forEach(k=>cells[k].classList.add('win'));
     atualizarPlacar(); return;
   }
   vez = j===humano?ia:humano; setStatus(); render();
-  if(vez===ia) setTimeout(jogarIA,420);
+  if(!pvp()&&vez===ia) setTimeout(jogarIA,420);
 }
-function jogarHumano(i){ if(fim||vez!==humano||tab[i]) return; marcar(i,humano) }
-function jogarIA(){ if(fim) return; marcar(escolherJogada(),ia) }
+function jogarHumano(i){ if(fim||tab[i]||(!pvp()&&vez!==humano)) return; marcar(i,vez) }
+function jogarIA(){ if(fim||pvp()||vez!==ia) return; marcar(escolherJogada(),ia) }
 
 function novaPartida(){
   tab=Array(9).fill(null); fim=false;
   humano = inicio==='humano'?'1':'0'; ia = humano==='1'?'0':'1'; vez='1';
   setStatus(); render();
-  if(vez===ia) setTimeout(jogarIA,420);
+  if(!pvp()&&vez===ia) setTimeout(jogarIA,420);
+}
+function aplicarModo(){
+  $('gNivel').style.display=pvp()?'none':'';
+  $('iH').firstChild.textContent=pvp()?'J1 = 1':'você = 1';
+  $('iC').firstChild.textContent=pvp()?'J2 = 1':'CPU = 1';
+  $('lV').textContent=pvp()?'J1':'você';
+  $('lC').textContent=pvp()?'J2':'CPU';
+  $('info').innerHTML=pvp()
+    ? '/* PvP local: dois jogadores no mesmo dispositivo.<br>&nbsp;* Quem começa joga com o 1; o outro joga com o 0.<br>&nbsp;* Alternem o toque na tela, um de cada vez. */'
+    : INFO_CPU;
 }
 function seg(id,cb){
   const el=$(id);
   el.querySelectorAll('button').forEach(b=>b.onclick=()=>{el.querySelectorAll('button').forEach(x=>x.classList.remove('on'));b.classList.add('on');sfx('click');cb(b.dataset.v)});
 }
+seg('modo',v=>{modo=v;placar.V=placar.E=placar.C=0;atualizarPlacar();aplicarModo();novaPartida()});
 seg('nivel',v=>{nivel=v;novaPartida()});
 seg('inicio',v=>{inicio=v;novaPartida()});
 $('novo').onclick=()=>{sfx('click');novaPartida()};
